@@ -1,0 +1,120 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>ESP32 Live Monitor</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 12px; }
+    label { display:inline-block; width:130px; }
+    input[type=number]{ width:80px; }
+    #log { white-space: pre-wrap; border:1px solid #ccc; padding:8px; height:240px; overflow:auto; }
+    .row { margin:6px 0; }
+    button { margin-left:6px; }
+  </style>
+</head>
+<body>
+  <h3>ESP32 Sensor Monitor</h3>
+
+  <div class="row">
+    <label>Sampling (s):</label>
+    <input id="sampleIn" type="number" min="1" step="1" value="5">
+    <button id="setSample">Set</button>
+    <span id="setStatus"></span>
+  </div>
+
+  <div class="row">
+    <label>Current sample:</label><span id="currentSample">-</span> s
+  </div>
+  <!-- en esta parte se editan los valores en la pagina web
+  se crean los campos para pH, temperatura y flujo 
+  y se les asigna un id para poder actualizarlos desde el script 
+  -->
+  <div class="row">
+    <label>pH:</label><span id="ph">-</span>
+  </div>
+  <div class="row">
+    <label>Temp (°C):</label><span id="temp">-</span>
+  </div>
+  <div class="row">
+    <label>Flow (L/min):</label><span id="flow">-</span>
+  </div>
+
+  <h4>Live log</h4>
+  <div id="log"></div>
+
+  <div style="margin-top:8px;">
+    <button id="download">Download CSV</button> <!-- Botón para descargar el archivo CSV con los datos registrados -->
+  </div>
+
+<script>
+const logEl = document.getElementById('log');
+const phEl = document.getElementById('ph');
+const tempEl = document.getElementById('temp');
+const flowEl = document.getElementById('flow');
+const sampleIn = document.getElementById('sampleIn');
+const setBtn = document.getElementById('setSample');
+const setStatus = document.getElementById('setStatus');
+const currentSample = document.getElementById('currentSample');
+const dlBtn = document.getElementById('download');
+
+let lastPh = null, lastTemp = null, lastFlow = null;
+
+async function setSample(v){
+  try {
+    const r = await fetch('/set_sample?value=' + encodeURIComponent(v));
+    const j = await r.json();
+    if(j.ok){ setStatus.textContent = 'OK'; currentSample.textContent = j.sample_time; }
+    else { setStatus.textContent = 'ERR'; }
+  } catch(e){ setStatus.textContent = 'ERR'; }
+  setTimeout(()=> setStatus.textContent = '', 1500);
+}
+
+setBtn.onclick = () => { setSample(Number(sampleIn.value || 5)); };
+
+dlBtn.onclick = () => { location.href = '/download_csv'; };
+
+async function poll(){
+  try {
+    const r = await fetch('/data');
+    if(!r.ok) throw 0;
+    const j = await r.json();
+
+    if(j.sample_time !== undefined) currentSample.textContent = j.sample_time;
+
+    if(j.ph !== undefined) phEl.textContent = j.ph;
+    if(j.temp !== undefined) tempEl.textContent = j.temp;
+    if(j.flow !== undefined) flowEl.textContent = j.flow;
+
+    <!-- En esta parte se hace la llamada de los sensores 
+    <!-- y se actualizan los valores en la página web 
+    <!-- Como unicamente se mandan valores de 3 sensores cada sample_time no se tiene en cuenta el
+    <!-- valor de tiempo por cama -->
+
+    const now = new Date().toLocaleTimeString();
+    let appended = false;
+
+    if(j.elapsed !== undefined){
+      logEl.textContent = `${now}  elapsed_s: ${j.elapsed}\n` + logEl.textContent;
+      appended = true;
+    }
+    
+    if(j.ph !== lastPh || j.temp !== lastTemp || j.flow !== lastFlow){
+      logEl.textContent = `${now}  pH:${j.ph}  T:${j.temp}°C  F:${j.flow}L/min\n` + logEl.textContent;
+      lastPh = j.ph; lastTemp = j.temp; lastFlow = j.flow;
+      appended = true;
+    }
+
+    const lines = logEl.textContent.split('\n').slice(0,200).join('\n');
+    logEl.textContent = lines;
+
+  } catch(e){
+    
+  }
+}
+
+
+setInterval(poll, 1000);
+poll();
+</script>
+</body>
+</html>
